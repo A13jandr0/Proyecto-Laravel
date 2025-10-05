@@ -1,0 +1,27 @@
+# Laravel
+/vendor/
+/node_modules/
+/public/storage
+/storage/*.key
+.env
+.env.backup
+.env.*.local
+Homestead.json
+Homestead.yaml
+npm-debug.log
+yarn-error.log
+/.idea
+/.vscode
+/.phpunit.result.cache
+.phpunit.cache
+/.DS_Store
+
+# Build artifacts
+/public/hot
+/public/mix-manifest.json
+/public/build
+
+# Coverage & caches
+coverage
+.php-cs-fixer.cache
+/.fleet
