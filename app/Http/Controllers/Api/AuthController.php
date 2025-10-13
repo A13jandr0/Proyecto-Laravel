@@ -7,107 +7,131 @@ use App\Models\Usuario;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Validation\Rule;
 
-class AuthController extends Controller
+class UserController extends Controller
 {
+    /** POST /api/auth/login */
     public function login(Request $request)
     {
-        $email    = $request->input('correo', $request->input('email'));
-        $password = $request->input('password', $request->input('contrasena'));
+        // Validación de los campos que envía tu login: { correo, password }
+        $data = $request->validate([
+            'correo'   => ['required', 'email'],
+            'password' => ['required', 'string', 'min:6'],
+        ]);
 
-        $validator = validator(
-            ['correo' => $email, 'password' => $password],
-            ['correo' => ['required','email'], 'password' => ['required','string','min:6']]
-        );
-        if ($validator->fails()) {
-            throw new ValidationException($validator);
-        }
+        // Buscar por columna 'correo_electronico' en la tabla 'usuarios'
+        $user = Usuario::where('correo_electronico', $data['correo'])->first();
 
-        $user = Usuario::where('correo_electronico', $email)->first();
-
-        if (!$user || !Hash::check($password, $user->contrasena)) {
+        if (!$user || !Hash::check($data['password'], $user->contrasena)) {
+            // 422 con JSON, no HTML
             throw ValidationException::withMessages([
-                'correo' => ['Las credenciales no son válidas.'],
+                'correo' => ['Credenciales inválidas.'],
             ]);
         }
 
-        $token = $user->createToken('api')->plainTextToken;
+        if ((int) $user->activo === 0) {
+            return response()->json([
+                'success' => false,
+                'error'   => 'Cuenta inactiva.',
+            ], 403);
+        }
 
-        // destino por rol
-        $destino = strcasecmp($user->tipo_usuario, 'ONG') === 0
-            ? route('home.ong')
-            : route('home.publico');
+        // Crear token (Sanctum)
+        $token = $user->createToken('uni2-token')->plainTextToken;
 
+        // Responder solo JSON
         return response()->json([
-            'success'  => true,
-            'token'    => $token,
-            'redirect' => $destino,
-            'user'     => [
-                'sqlUserId'      => $user->getKey(),
-                'nombre_usuario' => $user->nombre_usuario ?? $user->correo_electronico,
-                'tipo_usuario'   => $user->tipo_usuario ?? 'Usuario',
-                'correo'         => $user->correo_electronico,
-            ],
-        ]);
-    }
-
-    public function register(Request $request)
-    {
-        $request->merge([
-            'password' => $request->input('password', $request->input('contrasena')),
-            'correo'   => $request->input('correo',   $request->input('email')),
-        ]);
-
-        $data = $request->validate([
-            'correo'         => ['required','email','unique:usuarios,correo_electronico'],
-            'password'       => ['required','string','min:6'],
-            'nombre_usuario' => ['nullable','string','max:150'],
-            'tipo_usuario'   => ['nullable', Rule::in(['Usuario','Empresa','ONG','Integrante externo','Invitado'])],
-        ]);
-
-        $user = new Usuario();
-        $user->correo_electronico = $data['correo'];
-        $user->contrasena         = \Hash::make($data['password']);
-        $user->nombre_usuario     = $data['nombre_usuario'] ?? null;
-        $user->tipo_usuario       = $data['tipo_usuario'] ?? 'Usuario';
-        $user->save();
-
-        $token   = $user->createToken('api')->plainTextToken;
-        $destino = strcasecmp($user->tipo_usuario, 'ONG') === 0
-            ? route('home.ong')
-            : route('home.publico');
-
-        return response()->json([
-            'success'  => true,
-            'token'    => $token,
-            'redirect' => $destino,
-            'user'     => [
-                'sqlUserId'      => $user->getKey(),
-                'nombre_usuario' => $user->nombre_usuario ?? $user->correo_electronico,
+            'success' => true,
+            'token'   => $token,
+            'user'    => [
+                'id'             => $user->id_usuario,
+                'sqlUserId'      => $user->id_usuario,          // para tu front
+                'nombre_usuario' => $user->nombre_usuario,
                 'tipo_usuario'   => $user->tipo_usuario,
-                'correo'         => $user->correo_electronico,
+                'avatar'         => $user->avatar,
             ],
-        ], 201);
+        ]);
     }
 
-    public function me(Request $request)
+    /** GET /api/users/profile (requiere Sanctum) */
+    public function show(Request $request)
     {
-        $u = $request->user();
+        /** @var \App\Models\Usuario $user */
+        $user = $request->user(); // autenticado con sanctum
+
         return response()->json([
             'success' => true,
             'user'    => [
-                'sqlUserId'      => $u->getKey(),
-                'nombre_usuario' => $u->nombre_usuario ?? $u->correo_electronico,
-                'tipo_usuario'   => $u->tipo_usuario ?? 'Usuario',
-                'correo'         => $u->correo_electronico,
+                'id'             => $user->id_usuario,
+                'sqlUserId'      => $user->id_usuario,
+                'nombre_usuario' => $user->nombre_usuario,
+                'correo'         => $user->correo_electronico,
+                'tipo_usuario'   => $user->tipo_usuario,
+                'avatar'         => $user->avatar,
+                'banner'         => $user->banner,
+                'preferencias'   => $user->preferencias ? json_decode($user->preferencias, true) : (object)[],
+                // Si tienes relaciones SQL para empresa/ong/integrante, puedes cargarlas aquí
+                'sqlData'        => (object)[],
             ],
         ]);
     }
 
+    /** PUT /api/users/profile (requiere Sanctum) */
+    public function update(Request $request)
+    {
+        /** @var \App\Models\Usuario $user */
+        $user = $request->user();
+
+        // Validar inputs básicos; agrega lo que uses en tu formulario
+        $validated = $request->validate([
+            'nombre_usuario'     => ['sometimes', 'string', 'max:180'],
+            'correo'             => ['sometimes', 'email'],
+            'avatar'             => ['sometimes', 'image', 'max:5120'], // 5MB
+            'banner'             => ['sometimes', 'image', 'max:5120'],
+            // ... otros campos opcionales
+        ]);
+
+        if (isset($validated['nombre_usuario'])) {
+            $user->nombre_usuario = $validated['nombre_usuario'];
+        }
+        if (isset($validated['correo'])) {
+            $user->correo_electronico = $validated['correo'];
+        }
+
+        // Subidas de archivos (si las usas)
+        if ($request->hasFile('avatar')) {
+            $path = $request->file('avatar')->store('avatars', 'public');
+            $user->avatar = asset("storage/{$path}");
+        }
+        if ($request->hasFile('banner')) {
+            $path = $request->file('banner')->store('banners', 'public');
+            $user->banner = asset("storage/{$path}");
+        }
+
+        $user->save();
+
+        return response()->json([
+            'success' => true,
+            'user'    => [
+                'id'             => $user->id_usuario,
+                'sqlUserId'      => $user->id_usuario,
+                'nombre_usuario' => $user->nombre_usuario,
+                'correo'         => $user->correo_electronico,
+                'tipo_usuario'   => $user->tipo_usuario,
+                'avatar'         => $user->avatar,
+                'banner'         => $user->banner,
+            ],
+        ]);
+    }
+
+    /** POST /api/auth/logout (requiere Sanctum) */
     public function logout(Request $request)
     {
         $request->user()->currentAccessToken()?->delete();
-        return response()->json(['success' => true]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Sesión cerrada.',
+        ]);
     }
 }

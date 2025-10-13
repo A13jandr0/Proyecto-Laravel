@@ -4,15 +4,14 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\Response;
 
 class EnsureOng
 {
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next)
     {
-        $user = $request->user();
-        if (!$user || strtoupper((string)$user->tipo_usuario) !== 'ONG') {
-            return response()->json(['success'=>false,'error'=>'Solo ONG.'], 403);
+        $u = $request->user();
+        if (!$u || strcasecmp($u->tipo_usuario, 'ONG') !== 0) {
+            return response()->json(['success'=>false,'error'=>'Solo las ONG pueden realizar esta acción.'], 403);
         }
         return $next($request);
     }

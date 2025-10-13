@@ -3,28 +3,33 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
+use App\Models\Usuario;
 use Illuminate\Support\Facades\Hash;
 
 class UsuarioSeeder extends Seeder
 {
     public function run(): void
     {
-        DB::table('usuarios')->upsert([
+        // Usuario ONG de prueba
+        Usuario::updateOrCreate(
+            ['correo_electronico' => 'ong@uni2.test'],
             [
-                'id_usuario'        => 1,
-                'tipo_usuario'      => 'ONG',
-                'nombre_usuario'    => 'ONG Demo',
-                'correo_electronico'=> 'demo@ong.com',
-                'contrasena'        => Hash::make('demo'),
-            ],
+                'nombre_usuario'   => 'ONG Demo',
+                'contrasena'       => Hash::make('password123'), // <- contraseña
+                'tipo_usuario'     => 'ONG',
+                'activo'           => 1,
+            ]
+        );
+
+        // Usuario público de prueba
+        Usuario::updateOrCreate(
+            ['correo_electronico' => 'user@uni2.test'],
             [
-                'id_usuario'        => 2,
-                'tipo_usuario'      => 'Integrante externo',
-                'nombre_usuario'    => 'kuromi',
-                'correo_electronico'=> 'kuromi@gmail.com',
-                'contrasena'        => Hash::make('demo'),
-            ],
-        ], ['id_usuario'], ['contrasena']);
+                'nombre_usuario'   => 'Usuario Demo',
+                'contrasena'       => Hash::make('password123'),
+                'tipo_usuario'     => 'Usuario',
+                'activo'           => 1,
+            ]
+        );
     }
 }

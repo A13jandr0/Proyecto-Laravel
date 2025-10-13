@@ -3,132 +3,396 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\Evento;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
-
-// Si tienes un modelo Evento real, úsalo aquí
-// use App\Models\Evento;
 
 class EventController extends Controller
 {
-    public function store(Request $request)
+    private function currentUserKey(Request $request)
     {
-        $user = $request->user(); // Usuario autenticado por Sanctum
+        $u = $request->user();
+        if (!$u) return null;
+        return method_exists($u, 'getKey') ? $u->getKey() : ($u->id_usuario ?? $u->id ?? null);
+    }
 
-        // Solo ONG puede crear
-        if (! $user || strtoupper($user->tipo_usuario ?? '') !== 'ONG') {
-            return response()->json([
-                'success' => false,
-                'error'   => 'Solo una ONG autenticada puede crear eventos.'
-            ], 403);
-        }
+    private function getCurrentUserId(Request $request): ?int
+    {
+        $u = $request->user();
+        if (!$u) return null;
+        return (int) ($u->id_usuario ?? $u->id ?? null);
+    }
 
-        // Validación
-        $data = $request->validate([
-            'titulo'                   => ['required', 'string', 'max:255'],
-            'descripcion'              => ['nullable', 'string', 'max:5000'],
-            'fechaInicio'              => ['required', 'date'],
-            'fechaFinal'               => ['nullable', 'date', 'after_or_equal:fechaInicio'],
-            'locacion'                 => ['required', 'string'], // JSON string {direccion, ciudad, tipoLocacion}
-            'tipoEvento'               => ['required', 'string', 'max:50'],
-            'ongId'                    => ['required', 'integer'],
-            'capacidadMaxima'          => ['nullable', 'integer', 'min:1'],
-            'inscripcionAbierta'       => ['required', 'in:0,1'],
-            'fechaLimiteInscripcion'   => ['nullable', 'date', 'before_or_equal:fechaInicio'],
-            'estado'                   => ['nullable', 'string', 'max:50'], // borrador|publicado|cancelado ...
-            'lat'                      => ['required', 'numeric'],
-            'lng'                      => ['required', 'numeric'],
-            'patrocinadores'           => ['nullable', 'string'], // JSON array de ids
-            'auspiciadores'            => ['nullable', 'string'], // JSON array de ids
-            'invitados'                => ['nullable', 'string'], // JSON array de ids
-            'imagenesPromocionales.*'  => ['nullable', 'image', 'max:10240'], // 10MB c/u
-        ]);
+    private function getCurrentUserTipo(Request $request): string
+    {
+        $u = $request->user();
+        $tipo = $u->tipo_usuario ?? $u->tipo ?? '';
+        return strtolower((string)$tipo);
+    }
 
-        // Parse locación JSON (string)
-        $locacion = json_decode($data['locacion'], true);
-        if (!is_array($locacion)) {
-            throw ValidationException::withMessages(['locacion' => 'Formato de locación inválido.']);
-        }
+    // ===== LISTADOS =====
+    public function indexAll(Request $request)
+    {
+        $q      = $request->string('q')->toString();
+        $estado = $request->string('estado')->toString();
+        $tipo   = $request->string('tipo')->toString();
+        $ciudad = $request->string('ciudad')->toString();
 
-        // Manejo de imágenes
-        $imagenes = [];
-        if ($request->hasFile('imagenesPromocionales')) {
-            foreach ($request->file('imagenesPromocionales') as $img) {
-                $path = $img->store('public/eventos'); // storage/app/public/eventos
-                $imagenes[] = [
-                    'path' => $path,
-                    'url'  => asset(Storage::url($path)), // /storage/eventos/xxx.jpg
-                ];
-            }
-        }
+        $query = Evento::query()->withCount('voluntarios');
 
-        // Guardar en BD (adapta a tu modelo/campos reales)
-        // $evento = Evento::create([
-        //     'titulo'         => $data['titulo'],
-        //     'descripcion'    => $data['descripcion'] ?? null,
-        //     'fecha_inicio'   => $data['fechaInicio'],
-        //     'fecha_final'    => $data['fechaFinal'] ?? null,
-        //     'tipo_evento'    => $data['tipoEvento'],
-        //     'estado'         => $data['estado'] ?? 'borrador',
-        //     'capacidad_max'  => $data['capacidadMaxima'] ?? null,
-        //     'inscripcion_abierta' => (int)$data['inscripcionAbierta'] === 1,
-        //     'fecha_limite_inscripcion' => $data['fechaLimiteInscripcion'] ?? null,
-        //     'locacion_json'  => $data['locacion'],
-        //     'lat'            => $data['lat'],
-        //     'lng'            => $data['lng'],
-        //     'ong_id'         => $data['ongId'],
-        //     'imagenes_json'  => json_encode($imagenes),
-        // ]);
+        if ($q)      $query->where('titulo', 'ilike', "%{$q}%");
+        if ($estado && in_array($estado, ['borrador','publicado','cancelado'])) $query->where('estado', $estado);
+        if ($tipo)   $query->where('tipo_evento', $tipo);
+        if ($ciudad) $query->where('locacion', 'ilike', "%{$ciudad}%");
 
-        // Para que funcione sin modelo, simulamos respuesta:
-        $evento = [
-            'id'        => random_int(1000, 999999),
-            'titulo'    => $data['titulo'],
-            'tipo'      => $data['tipoEvento'],
-            'estado'    => $data['estado'] ?? 'borrador',
-            'ong_id'    => (int)$data['ongId'],
-            'locacion'  => $locacion,
-            'lat'       => (float)$data['lat'],
-            'lng'       => (float)$data['lng'],
-            'imagenes'  => $imagenes,
-            'created_at'=> now()->toDateTimeString(),
-        ];
-
-        // Relaciones N-M (patro, auspi, invitados) — guarda según tus tablas pivote
-        // ej: $evento->patrocinadores()->sync(json_decode($data['patrocinadores'] ?? '[]', true));
+        $eventos = $query->orderByDesc('fecha_inicio')->get()
+            ->map(fn($e) => $this->mapEvento($e));
 
         return response()->json([
             'success' => true,
-            'message' => 'Evento creado correctamente.',
-            'evento'  => $evento,
+            'total'   => $eventos->count(),
+            'eventos' => $eventos,
+        ]);
+    }
+
+    public function misEventos(Request $request)
+    {
+        $ongId = $this->currentUserKey($request);
+        if (!$ongId) return response()->json(['success' => false, 'error' => 'Usuario no autenticado'], 401);
+
+        $eventos = Evento::ownedBy($ongId)
+            ->withCount('voluntarios')
+            ->orderByDesc('fecha_inicio')
+            ->get()
+            ->map(fn($e) => $this->mapEvento($e));
+
+        return response()->json([
+            'success' => true,
+            'total'   => $eventos->count(),
+            'eventos' => $eventos,
+            'ong_id'  => $ongId,
+        ]);
+    }
+
+    // ===== DETALLE =====
+    public function show(Request $request, $id)
+    {
+        $ongId  = $this->currentUserKey($request);
+        $evento = Evento::withCount('voluntarios')->find($id);
+
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+        if ((int)$evento->ong_id !== (int)$ongId) return response()->json(['success' => false, 'error' => 'No autorizado para ver este evento'], 403);
+
+        return response()->json(['success' => true, 'evento' => $this->mapEvento($evento)]);
+    }
+
+    // ===== ESTADÍSTICAS =====
+    public function estadisticas(Request $request, $id)
+    {
+        $ongId = $this->currentUserKey($request);
+        if (!$ongId) return response()->json(['success' => false, 'error' => 'No autenticado'], 401);
+
+        $evento = Evento::query()
+            ->withCount([
+                'voluntarios as total_inscritos',
+                'voluntarios as total_asistentes' => function ($q) { try { $q->wherePivot('asistio', true); } catch (\Throwable $e) {} },
+            ])
+            ->find($id);
+
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+        if ((int)$evento->ong_id !== (int)$ongId) return response()->json(['success' => false, 'error' => 'No autorizado'], 403);
+
+        $participantesPorTipo = [];
+        try {
+            $rows = DB::table('evento_voluntarios')
+                ->select(DB::raw("COALESCE(tipo,'Sin tipo') AS tipo"), DB::raw('count(*) as cnt'))
+                ->where('evento_id', $evento->id)
+                ->groupBy('tipo')
+                ->get();
+            foreach ($rows as $r) $participantesPorTipo[$r->tipo] = (int)$r->cnt;
+        } catch (\Throwable $e) {}
+
+        $imagenes = is_array($evento->imagenes) ? $evento->imagenes : [];
+        $tiposImagenes = [];
+        foreach ($imagenes as $img) {
+            $ext = strtolower(pathinfo(parse_url($img, PHP_URL_PATH) ?? '', PATHINFO_EXTENSION));
+            $key = $ext ?: 'sin_ext';
+            $tiposImagenes[$key] = ($tiposImagenes[$key] ?? 0) + 1;
+        }
+
+        $totalInscritos  = (int) ($evento->total_inscritos ?? 0);
+        $totalAsistentes = (int) ($evento->total_asistentes ?? 0);
+        $capacidadMaxima = $evento->capacidad_max ?? null;
+
+        $porcentajeAsistencia = $totalInscritos > 0
+            ? round(($totalAsistentes / $totalInscritos) * 100, 1)
+            : 0;
+
+        $espaciosDisponibles = is_null($capacidadMaxima) ? null : max(0, (int)$capacidadMaxima - $totalInscritos);
+
+        return response()->json([
+            'success'      => true,
+            'estadisticas' => [
+                'evento' => [
+                    'titulo'      => $evento->titulo,
+                    'fechaInicio' => optional($evento->fecha_inicio)->toDateTimeString() ?? (string) $evento->fecha_inicio,
+                    'estado'      => $evento->estado,
+                ],
+                'participacion' => [
+                    'totalInscritos'        => $totalInscritos,
+                    'totalAsistentes'       => $totalAsistentes,
+                    'porcentajeAsistencia'  => $porcentajeAsistencia,
+                    'capacidadMaxima'       => $capacidadMaxima,
+                    'espaciosDisponibles'   => $espaciosDisponibles,
+                    'participantesPorTipo'  => $participantesPorTipo,
+                ],
+                'contenido' => [
+                    'totalImagenes' => count($imagenes),
+                    'tiposImagenes' => $tiposImagenes,
+                ],
+            ],
+        ]);
+    }
+
+    // ===== CREAR =====
+    public function store(Request $request)
+    {
+        $ongId = $this->currentUserKey($request);
+        if (!$ongId) return response()->json(['success' => false, 'error' => 'No autenticado'], 401);
+
+        $data = $request->validate([
+            'titulo'               => 'required|string|max:200',
+            'descripcion'          => 'nullable|string',
+            'fecha_inicio'         => 'required|date',
+            'fecha_final'          => 'nullable|date|after_or_equal:fecha_inicio',
+            'limite_inscripcion'   => 'nullable|date',
+            'tipo_evento'          => 'required|string|max:50',
+            'capacidad_max'        => 'nullable|integer|min:1',
+            'inscripcion_abierta'  => 'boolean',
+            'estado'               => 'required|string|in:borrador,publicado,cancelado',
+            'lat'                  => 'nullable|numeric',
+            'lng'                  => 'nullable|numeric',
+            'locacion'             => 'nullable|string',
+        ]);
+
+        $data['ong_id'] = $ongId;
+
+        $imagenes = [];
+        if ($request->hasFile('imagenesPromocionales')) {
+            foreach ($request->file('imagenesPromocionales') as $file) {
+                if ($file->isValid()) {
+                    $path = $file->store('eventos', 'public');
+                    $imagenes[] = Storage::url($path);
+                }
+            }
+        }
+        if (!empty($imagenes)) $data['imagenes'] = $imagenes;
+
+        $evento = Evento::create($data);
+
+        return response()->json([
+            'success' => true,
+            'evento'  => $this->mapEvento($evento),
+            'message' => 'Evento creado exitosamente'
         ], 201);
     }
 
-    // ======= OPCIONALES para poblar selects del formulario =======
-
-    public function empresasDisponibles(Request $request)
+    // ===== ACTUALIZAR =====
+    public function update(Request $request, $id)
     {
-        // Reemplaza con consulta real de empresas
+        $ongId  = $this->currentUserKey($request);
+        $evento = Evento::find($id);
+
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+        if ((int)$evento->ong_id !== (int)$ongId) return response()->json(['success' => false, 'error' => 'No autorizado para editar este evento'], 403);
+
+        $data = $request->validate([
+            'titulo'               => 'sometimes|required|string|max:200',
+            'descripcion'          => 'nullable|string',
+            'fecha_inicio'         => 'sometimes|required|date',
+            'fecha_final'          => 'nullable|date|after_or_equal:fecha_inicio',
+            'limite_inscripcion'   => 'nullable|date',
+            'tipo_evento'          => 'sometimes|required|string|max:50',
+            'capacidad_max'        => 'nullable|integer|min:1',
+            'inscripcion_abierta'  => 'boolean',
+            'estado'               => 'sometimes|required|string|in:borrador,publicado,cancelado',
+            'lat'                  => 'nullable|numeric',
+            'lng'                  => 'nullable|numeric',
+            'locacion'             => 'nullable|string',
+            'eliminar_imagenes'    => 'nullable|in:0,1',
+        ]);
+
+        if (!array_key_exists('lat', $data)) $data['lat'] = $evento->lat;
+        if (!array_key_exists('lng', $data)) $data['lng'] = $evento->lng;
+
+        if (($data['eliminar_imagenes'] ?? '0') === '1') {
+            $data['imagenes'] = [];
+        } else {
+            if ($request->hasFile('imagenesPromocionales')) {
+                $nuevas = [];
+                foreach ($request->file('imagenesPromocionales') as $file) {
+                    if ($file->isValid()) {
+                        $path = $file->store('eventos', 'public');
+                        $nuevas[] = Storage::url($path);
+                    }
+                }
+                if (!empty($nuevas)) $data['imagenes'] = $nuevas;
+            }
+        }
+
+        unset($data['eliminar_imagenes']);
+
+        $evento->update($data);
+
         return response()->json([
-            'success'  => true,
-            'empresas' => [
-                ['id' => 1, 'nombre' => 'Acme Corp',   'avatar' => null],
-                ['id' => 2, 'nombre' => 'Globex S.A.', 'avatar' => null],
-            ],
+            'success' => true,
+            'evento'  => $this->mapEvento($evento),
+            'message' => 'Evento actualizado exitosamente'
         ]);
     }
 
-    public function invitadosDisponibles(Request $request)
+    // ===== ELIMINAR =====
+    public function destroy(Request $request, $id)
     {
-        // Reemplaza con consulta real de invitados
-        return response()->json([
-            'success'   => true,
-            'invitados' => [
-                ['invitadoID' => 10, 'nombres' => 'Ana',  'apellidos' => 'Pérez', 'avatar' => null],
-                ['invitadoID' => 11, 'nombres' => 'Luis', 'apellidos' => 'Rojas', 'avatar' => null],
-            ],
+        $ongId  = $this->currentUserKey($request);
+        $evento = Evento::find($id);
+
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+        if ((int)$evento->ong_id !== (int)$ongId) return response()->json(['success' => false, 'error' => 'No autorizado para eliminar este evento'], 403);
+
+        $evento->delete();
+
+        return response()->json(['success' => true, 'message' => 'Evento eliminado exitosamente']);
+    }
+
+    // ===== VOLUNTARIOS (ONG dueña) =====
+    public function voluntarios(Request $request, $id)
+    {
+        $ongId  = $this->currentUserKey($request);
+        $evento = Evento::with('voluntarios:id_usuario,nombre_usuario')->find($id);
+
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+        if ((int)$evento->ong_id !== (int)$ongId) return response()->json(['success' => false, 'error' => 'No autorizado'], 403);
+
+        $vols = $evento->voluntarios->map(fn($u) => [
+            'id'     => $u->id_usuario,
+            'nombre' => $u->nombre_usuario,
         ]);
+
+        return response()->json([
+            'success'       => true,
+            'evento_id'     => $evento->id,
+            'evento_titulo' => $evento->titulo,
+            'total'         => $vols->count(),
+            'voluntarios'   => $vols,
+        ]);
+    }
+
+    // ===== PARTICIPAR / CANCELAR =====
+    public function participar(Request $request, $id)
+    {
+        $userId = $this->getCurrentUserId($request);
+        if (!$userId) return response()->json(['success' => false, 'error' => 'No autenticado'], 401);
+
+        $tipo = $this->getCurrentUserTipo($request);
+        if (!in_array($tipo, ['integrante', 'integrante externo', 'usuario', 'user'])) {
+            return response()->json(['success' => false, 'error' => 'No tienes permisos para participar'], 403);
+        }
+
+        $evento = Evento::find($id);
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+        if ($evento->estado !== 'publicado') return response()->json(['success' => false, 'error' => 'Este evento no está publicado'], 422);
+        if (!$evento->inscripcionesAbiertas()) return response()->json(['success' => false, 'error' => 'Inscripciones cerradas'], 422);
+
+        if (!is_null($evento->capacidad_max)) {
+            $inscritos = DB::table('evento_voluntarios')->where('evento_id', $evento->id)->count();
+            if ($inscritos >= (int)$evento->capacidad_max) {
+                return response()->json(['success' => false, 'error' => 'Cupo lleno'], 409);
+            }
+        }
+
+        $ya = DB::table('evento_voluntarios')
+            ->where('evento_id', $evento->id)
+            ->where('usuario_id', $userId)
+            ->exists();
+        if ($ya) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Ya estabas participando',
+                'evento'  => ['id' => $evento->id, 'titulo' => $evento->titulo],
+                'ya_participaba' => true,
+            ], 200);
+        }
+
+        DB::table('evento_voluntarios')->insert([
+            'evento_id'  => $evento->id,
+            'usuario_id' => $userId,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Inscripción registrada',
+            'evento'  => ['id' => $evento->id, 'titulo' => $evento->titulo],
+        ], 201);
+    }
+
+    public function cancelarParticipacion(Request $request, $id)
+    {
+        $userId = $this->getCurrentUserId($request);
+        if (!$userId) return response()->json(['success' => false, 'error' => 'No autenticado'], 401);
+
+        $evento = Evento::find($id);
+        if (!$evento) return response()->json(['success' => false, 'error' => 'Evento no encontrado'], 404);
+
+        DB::table('evento_voluntarios')
+            ->where('evento_id', $evento->id)
+            ->where('usuario_id', $userId)
+            ->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Participación cancelada',
+            'evento'  => ['id' => $evento->id, 'titulo' => $evento->titulo],
+        ]);
+    }
+
+    // ===== DEBUG =====
+    public function whoAmI(Request $request)
+    {
+        $u = $request->user();
+        return response()->json([
+            'success' => true,
+            'key'     => $u ? ($u->id_usuario ?? $u->id) : null,
+            'attrs'   => $u,
+        ]);
+    }
+
+    private function mapEvento(Evento $e): array
+    {
+        return [
+            'id'                  => $e->id,
+            '_id'                 => $e->id,
+            'titulo'              => $e->titulo,
+            'descripcion'         => $e->descripcion,
+            'fecha_inicio'        => $e->fecha_inicio,
+            'fecha_final'         => $e->fecha_final,
+            'limite_inscripcion'  => $e->limite_inscripcion,
+            'tipo_evento'         => $e->tipo_evento,
+            'capacidad_max'       => $e->capacidad_max,
+            'inscripcion_abierta' => (bool) $e->inscripcion_abierta,
+            'estado'              => $e->estado,
+            'lat'                 => $e->lat,
+            'lng'                 => $e->lng,
+            'locacion'            => $e->locacion,
+            'imagenes'            => $e->imagenes ?? [],
+            'imagenPrincipal'     => $e->imagen_principal
+                ? ['url' => $e->imagen_principal]
+                : (count($e->imagenes ?? []) ? ['url' => $e->imagenes[0]] : null),
+            'voluntarios_count'   => $e->voluntarios_count ?? 0,
+            'ong_id'              => $e->ong_id,
+        ];
     }
 }

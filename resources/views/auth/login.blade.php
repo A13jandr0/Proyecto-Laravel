@@ -1,3 +1,4 @@
+{{-- resources/views/auth/login.blade.php --}}
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -5,7 +6,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>UNI2 • Iniciar sesión</title>
 
-  <!-- Tailwind (desarrollo) -->
+  {{-- 1) Base absoluta para las APIs --}}
+  <meta name="api-base" content="{{ url('') }}">
+
+  {{-- 2) Tailwind (CDN solo dev) --}}
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -21,124 +25,210 @@
       }
     }
   </script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 
-  <link rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  {{-- 3) Cargar config.js DESDE /public con defer --}}
+  <script src="{{ asset('assets/js/config.js') }}" defer></script>
+
+  {{-- 4) Fallback inline: si config.js fallara, definimos window.API aquí --}}
+  <script>
+    (function () {
+      var already = (window.API && window.API.AUTH && window.API.AUTH.LOGIN);
+      if (already) return; // config.js cargó OK
+
+      var base = (document.querySelector('meta[name="api-base"]')?.content || window.location.origin).replace(/\/+$/,'');
+      window.API_BASE_URL = base;
+      window.API = {
+        AUTH: {
+          LOGIN:  base + '/api/auth/login',
+          LOGOUT: base + '/api/auth/logout',
+        },
+        USERS: {
+          PROFILE: base + '/api/users/profile',
+        },
+      };
+      console.warn('[UNI2] Usando Fallback inline de API (config.js no cargó).');
+    })();
+  </script>
+
+  <style>
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-15px); }
+    }
+    @keyframes float-delayed {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-20px) rotate(5deg); }
+    }
+    @keyframes pulse-slow {
+      0%, 100% { opacity: 0.3; transform: scale(1); }
+      50% { opacity: 0.6; transform: scale(1.05); }
+    }
+    .animate-float {
+      animation: float 4s ease-in-out infinite;
+    }
+    .animate-float-delayed {
+      animation: float-delayed 5s ease-in-out infinite;
+    }
+    .animate-pulse-slow {
+      animation: pulse-slow 3s ease-in-out infinite;
+    }
+  </style>
 </head>
 
-<body class="font-sans min-h-screen flex items-center justify-center bg-gradient-to-br from-brand-profundo via-brand-cyan to-brand-verde p-4">
+<body class="font-sans min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-cyan-50 to-green-50 p-4 relative overflow-hidden">
 
-  <!-- Fondo decorativo -->
+  <!-- Decoraciones de fondo -->
   <div class="fixed inset-0 overflow-hidden pointer-events-none">
-    <div class="absolute top-1/4 left-1/4 w-64 h-64 bg-white/5 rounded-full blur-3xl"></div>
-    <div class="absolute bottom-1/4 right-1/4 w-80 h-80 bg-white/5 rounded-full blur-3xl"></div>
-    <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-white/30 rounded-full blur-3xl"></div>
+    <!-- Círculos grandes de fondo -->
+    <div class="absolute -top-40 -right-40 w-[500px] h-[500px] bg-gradient-to-br from-brand-profundo/20 to-brand-cyan/10 rounded-full blur-3xl animate-pulse-slow"></div>
+    <div class="absolute -bottom-40 -left-40 w-[600px] h-[600px] bg-gradient-to-tr from-brand-cyan/15 to-brand-verde/10 rounded-full blur-3xl animate-pulse-slow" style="animation-delay: 1.5s;"></div>
+    
+    <!-- Círculos decorativos pequeños -->
+    <div class="absolute top-20 left-20 w-16 h-16 border-4 border-brand-profundo/30 rounded-full"></div>
+    <div class="absolute top-40 right-32 w-12 h-12 border-4 border-brand-cyan/30 rounded-full"></div>
+    <div class="absolute bottom-32 left-1/4 w-20 h-20 border-4 border-brand-verde/25 rounded-full"></div>
+    <div class="absolute top-1/2 right-20 w-8 h-8 bg-brand-profundo/20 rounded-full"></div>
+    <div class="absolute bottom-1/4 right-1/3 w-10 h-10 bg-brand-cyan/20 rounded-full"></div>
   </div>
 
-  <!-- Card -->
-  <main class="relative w-full max-w-md mx-4 bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/20 overflow-hidden">
-    <div class="bg-gradient-to-r from-brand-profundo to-brand-cyan p-8 text-center relative">
-      <div class="absolute inset-0 bg-white/10"></div>
-      <div class="inline-flex items-center justify-center w-28 h-28 bg-white rounded-2xl shadow-lg relative z-10">
-        <img src="{{ asset('assets/img/UNI2.png') }}" alt="UNI2" class="h-20 w-auto object-contain" />
-      </div>
-      <h1 class="relative z-10 text-3xl font-bold text-white mb-2">Bienvenido</h1>
-      <p class="relative z-10 text-white text-lg font-semibold">Inicia sesión en tu cuenta</p>
-    </div>
-
-    <div class="p-8">
-      <form id="loginForm" class="space-y-6" novalidate>
-        <!-- Email -->
-        <div class="space-y-2">
-          <label for="email" class="flex items-center text-sm font-medium text-gray-700">
-            <i class="fas fa-envelope w-4 mr-2 text-brand-profundo"></i>
-            Correo electrónico
-          </label>
-          <div class="relative">
-            <input id="email" type="email" required placeholder="tu@ejemplo.com"
-                   class="w-full px-4 py-3 bg-brand-claro/50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-profundo focus:border-transparent transition-all duration-200 hover:bg-white/80 pl-11" />
-            <i class="fas fa-user absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"></i>
+  <!-- Contenedor principal con dos columnas -->
+  <div class="relative w-full max-w-6xl mx-auto flex flex-col lg:flex-row items-center justify-center gap-12">
+    
+    <!-- Columna izquierda: Formulario -->
+    <div class="w-full max-w-md">
+      <div class="bg-white/95 backdrop-blur-lg rounded-[40px] shadow-[0_20px_80px_rgba(56,131,211,0.15)] p-10 border border-white">
+        
+        <!-- Header -->
+        <div class="text-center mb-8">
+          <div class="inline-flex items-center justify-center w-20 h-20 bg-gradient-to-br from-brand-profundo to-brand-cyan rounded-2xl shadow-lg mb-4">
+            <img src="{{ asset('assets/img/UNI2.png') }}" alt="UNI2" class="h-12 w-auto object-contain" />
           </div>
+          <h1 class="text-3xl font-bold text-gray-800 mb-2">Login</h1>
         </div>
 
-        <!-- Password -->
-        <div class="space-y-2">
-          <label for="password" class="flex items-center text-sm font-medium text-gray-700">
-            <i class="fas fa-lock w-4 mr-2 text-brand-profundo"></i>
-            Contraseña
-          </label>
+        <!-- Formulario -->
+        <form id="loginForm" class="space-y-5" novalidate>
+          <div>
+            <input id="email" type="email" required placeholder="Email or Username"
+                   class="w-full px-5 py-4 bg-blue-50/80 border-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-profundo text-gray-800 placeholder:text-gray-400 font-medium transition-all" />
+          </div>
+
           <div class="relative">
-            <input id="password" type="password" minlength="6" required placeholder="••••••••"
-                   class="w-full px-4 py-3 bg-brand-claro/50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-brand-profundo focus:border-transparent transition-all duration-200 hover:bg-white/80 pl-11 pr-12" />
-            <i class="fas fa-key absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"></i>
+            <input id="password" type="password" minlength="6" required placeholder="Password"
+                   class="w-full px-5 py-4 bg-blue-50/80 border-0 rounded-2xl focus:outline-none focus:ring-2 focus:ring-brand-profundo pr-12 text-gray-800 placeholder:text-gray-400 font-medium transition-all" />
             <button type="button" id="togglePassword"
                     class="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-brand-profundo transition-colors">
               <i class="fas fa-eye" id="eyeIcon"></i>
             </button>
           </div>
+
+          <button type="submit"
+                  class="w-full py-4 rounded-2xl bg-gradient-to-r from-brand-profundo to-brand-cyan text-white font-bold shadow-lg hover:shadow-xl hover:scale-[1.02] focus:outline-none focus:ring-2 focus:ring-brand-cyan transition-all text-lg">
+            LOGIN
+          </button>
+        </form>
+
+        <div id="result" class="mt-4 text-center text-sm font-medium"></div>
+
+        <!-- Divider -->
+        <div class="relative my-6">
+          <div class="absolute inset-0 flex items-center">
+            <div class="w-full border-t border-gray-200"></div>
+          </div>
+          <div class="relative flex justify-center">
+            <span class="bg-white px-4 text-sm text-gray-500 font-medium">Or login with</span>
+          </div>
         </div>
 
-        <!-- Recordarme / Olvidé -->
-        <div class="flex items-center justify-between">
-          <label class="flex items-center text-sm select-none cursor-pointer group">
-            <input type="checkbox" class="mr-2 h-4 w-4 text-brand-profundo focus:ring-brand-profundo border-gray-300 rounded" />
-            <span class="text-gray-600 group-hover:text-brand-profundo transition-colors">Recuérdame</span>
-          </label>
-          <a href="#" class="text-sm font-medium text-brand-cyan hover:text-brand-profundo transition-colors flex items-center">
-            <i class="fas fa-question-circle mr-1"></i>
-            ¿Olvidaste tu contraseña?
-          </a>
-        </div>
-
-        <!-- Enviar -->
-        <button type="submit"
-                class="w-full py-4 rounded-xl bg-gradient-to-r from-brand-profundo via-brand-cyan to-brand-verde text-white font-semibold shadow-lg hover:shadow-xl transform hover:scale-[1.02] focus:outline-none focus:ring-4 focus:ring-brand-profundo/30 transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed">
-          <i class="fas fa-sign-in-alt mr-2"></i>
-          Iniciar Sesión
-        </button>
-      </form>
-
-      <div id="result" class="mt-4 text-center text-sm font-medium"></div>
-
-      <!-- Separador y opciones -->
-      <div class="relative my-8">
-        <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-gray-200"></div></div>
-        <div class="relative flex justify-center"><span class="bg-white px-4 text-sm text-gray-500">¿No tienes una cuenta?</span></div>
-      </div>
-
-      <!-- Botones crear cuentas con rutas Laravel -->
-      <div class="grid grid-cols-1 gap-3">
-        @if (Route::has('register.user'))
-          <a href="{{ route('register.user') }}"
-             class="flex items-center justify-center px-4 py-3 bg-gradient-to-r from-brand-profundo/10 to-brand-profundo/5 text-brand-profundo rounded-xl font-medium hover:from-brand-profundo hover:to-brand-profundo hover:text-white transition-all duration-300 border border-brand-profundo/20">
+        <!-- Botones de registro -->
+        <div class="space-y-3">
+          <a href="{{ route('register.user') }}" 
+             class="flex items-center justify-center w-full py-3.5 bg-blue-50/80 hover:bg-brand-profundo/10 text-gray-700 hover:text-brand-profundo rounded-2xl font-semibold border border-gray-200 hover:border-brand-profundo transition-all">
             <i class="fas fa-user mr-2"></i> Usuario Individual
           </a>
-        @endif
-
-        @if (Route::has('register.ong'))
-          <a href="{{ route('register.ong') }}"
-             class="flex items-center justify-center px-4 py-3 bg-gradient-to-r from-brand-cyan/10 to-brand-cyan/5 text-brand-cyan rounded-xl font-medium hover:from-brand-cyan hover:to-brand-cyan hover:text-white transition-all duration-300 border border-brand-cyan/20">
+          <a href="{{ route('register.ong') }}" 
+             class="flex items-center justify-center w-full py-3.5 bg-blue-50/80 hover:bg-brand-cyan/10 text-gray-700 hover:text-brand-cyan rounded-2xl font-semibold border border-gray-200 hover:border-brand-cyan transition-all">
             <i class="fas fa-hands-helping mr-2"></i> Organización (ONG)
           </a>
-        @endif
-
-        @if (Route::has('register.empresa'))
-          <a href="{{ route('register.empresa') }}"
-             class="flex items-center justify-center px-4 py-3 bg-gradient-to-r from-brand-verde/10 to-brand-verde/5 text-brand-verde rounded-xl font-medium hover:from-brand-verde hover:to-brand-verde hover:text-white transition-all duration-300 border border-brand-verde/20">
+          <a href="{{ route('register.empresa') }}" 
+             class="flex items-center justify-center w-full py-3.5 bg-blue-50/80 hover:bg-brand-verde/10 text-gray-700 hover:text-brand-verde rounded-2xl font-semibold border border-gray-200 hover:border-brand-verde transition-all">
             <i class="fas fa-building mr-2"></i> Empresa
           </a>
-        @endif
+        </div>
+
+        <!-- Footer del card -->
+        <div class="mt-6 text-center">
+          <p class="text-sm text-gray-600">
+            Not a member? <a href="#" class="text-brand-cyan font-semibold hover:text-brand-profundo transition-colors">Sign up</a>
+          </p>
+        </div>
       </div>
     </div>
 
-    <div class="bg-gradient-to-r from-brand-claro/50 to-white/30 px-8 py-4 text-center border-t border-gray-100">
-      <p class="text-xs text-gray-500">© 2025 UNI2. Conectando comunidades, transformando vidas.</p>
-    </div>
-  </main>
+    <!-- Columna derecha: Ilustración -->
+    <div class="hidden lg:flex relative w-full max-w-xl h-[600px] items-center justify-center">
+      <!-- Círculo grande azul de fondo -->
+      <div class="absolute inset-0 flex items-center justify-center">
+        <div class="relative w-[500px] h-[500px]">
+          <!-- Círculo principal -->
+          <div class="absolute inset-0 bg-gradient-to-br from-brand-profundo via-blue-500 to-brand-cyan rounded-full shadow-2xl"></div>
+          <!-- Círculo decorativo interno -->
+          <div class="absolute inset-8 bg-gradient-to-br from-blue-400/30 to-transparent rounded-full"></div>
+          <!-- Círculos pequeños decorativos -->
+          <div class="absolute top-10 left-10 w-12 h-12 bg-white/20 rounded-full"></div>
+          <div class="absolute top-20 right-16 w-16 h-16 bg-white/15 rounded-full"></div>
+          <div class="absolute bottom-16 left-20 w-20 h-20 bg-white/10 rounded-full"></div>
+          <div class="absolute bottom-32 right-12 w-10 h-10 bg-white/20 rounded-full"></div>
+          <div class="absolute top-1/2 left-0 w-8 h-8 border-4 border-white/30 rounded-full"></div>
+          <div class="absolute top-1/3 right-0 w-12 h-12 border-4 border-white/25 rounded-full"></div>
+        </div>
+      </div>
 
-  <!-- Solo estos 2 scripts -->
+      <!-- Ilustración de flores (usando Font Awesome como decoración) -->
+      <div class="relative z-10 flex items-center justify-center">
+        <div class="relative w-64 h-64">
+          <!-- Flores decorativas con iconos -->
+          <div class="absolute top-0 left-1/2 -translate-x-1/2 text-6xl text-pink-300 animate-float">
+            <i class="fas fa-spa"></i>
+          </div>
+          <div class="absolute top-12 left-8 text-5xl text-orange-300 animate-float-delayed" style="animation-delay: 0.5s;">
+            <i class="fas fa-leaf"></i>
+          </div>
+          <div class="absolute top-12 right-8 text-4xl text-yellow-300 animate-float" style="animation-delay: 0.8s;">
+            <i class="fas fa-seedling"></i>
+          </div>
+          <div class="absolute bottom-12 left-12 text-5xl text-pink-400 animate-float-delayed" style="animation-delay: 1.2s;">
+            <i class="fas fa-flower"></i>
+          </div>
+          <div class="absolute bottom-8 right-16 text-4xl text-rose-300 animate-float" style="animation-delay: 1.5s;">
+            <i class="fas fa-spa"></i>
+          </div>
+          <div class="absolute bottom-0 left-1/2 -translate-x-1/2 text-6xl text-green-300 animate-float-delayed" style="animation-delay: 0.3s;">
+            <i class="fas fa-leaf"></i>
+          </div>
+          
+          <!-- Elementos adicionales -->
+          <div class="absolute top-1/2 left-0 text-3xl text-cyan-300 animate-float">
+            <i class="fas fa-circle"></i>
+          </div>
+          <div class="absolute top-1/2 right-0 text-3xl text-green-300 animate-float-delayed">
+            <i class="fas fa-circle"></i>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Footer -->
+  <div class="fixed bottom-4 left-0 right-0 text-center">
+    <p class="text-sm text-gray-600 font-medium">© 2025 UNI2. Conectando comunidades, transformando vidas.</p>
+  </div>
+
+  {{-- Script principal de login --}}
   <script>
-    // Mostrar/ocultar password
+    // Toggle password
     document.getElementById('togglePassword').addEventListener('click', () => {
       const input = document.getElementById('password');
       const eyeIcon = document.getElementById('eyeIcon');
@@ -146,11 +236,7 @@
       else { input.type = 'password'; eyeIcon.className = 'fas fa-eye'; }
     });
 
-    // Rutas de Laravel para redirección post-login
-    const HOME_PUBLICO = @json(route('home.publico'));
-    const HOME_ONG     = @json(route('home.ong'));
-
-    // Login
+    // Submit login
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
 
@@ -158,31 +244,30 @@
       const password  = document.getElementById('password').value;
       const resultDiv = document.getElementById('result');
 
-      resultDiv.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Iniciando sesión...';
-      resultDiv.className = 'mt-4 text-center text-sm font-medium text-brand-profundo';
+      resultDiv.innerHTML  = '<i class="fas fa-spinner fa-spin mr-2"></i>Iniciando sesión...';
+      resultDiv.className  = 'mt-4 text-center text-sm font-medium text-brand-profundo';
 
       try {
-        // URL absoluta a la API
-        const LOGIN_URL = new URL('/api/auth/login', window.location.origin).href;
+        if (!window.API || !window.API.AUTH || !window.API.AUTH.LOGIN) {
+          throw new Error('window.API no está definido. Revisa public/assets/js/config.js');
+        }
 
-        const response = await fetch(LOGIN_URL, {
+        const response = await fetch(window.API.AUTH.LOGIN, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-          // El backend espera { correo, password }
           body: JSON.stringify({ correo: email, password })
         });
 
         const ct = response.headers.get('content-type') || '';
         if (!ct.includes('application/json')) {
           const text = await response.text();
-          console.error('Respuesta NO JSON:\n', text.slice(0, 400));
-          throw new Error('El servidor no devolvió JSON.');
+          console.error('Respuesta NO JSON:\n', text.slice(0, 500));
+          throw new Error('El servidor no devolvió JSON (¿ruta /api/auth/login correcta?).');
         }
 
         const data = await response.json();
 
         if (response.ok && data.success) {
-          // Guardar en localStorage
           localStorage.setItem('token',          data.token);
           localStorage.setItem('tipo_usuario',   data.user.tipo_usuario);
           localStorage.setItem('sqlUserId',      data.user.sqlUserId ?? '');
@@ -192,16 +277,13 @@
           resultDiv.innerHTML = '<i class="fas fa-check-circle mr-2"></i>¡Acceso exitoso! Redirigiendo...';
           resultDiv.className = 'mt-4 text-center text-sm font-medium text-brand-verde';
 
-          // Preferir redirect del backend; si no viene, decidir por tipo_usuario
-          const destino = data.redirect || ((data.user.tipo_usuario || '').toUpperCase() === 'ONG' ? HOME_ONG : HOME_PUBLICO);
-          setTimeout(() => { window.location.href = destino; }, 700);
+          const ruta = (String(data.user.tipo_usuario).toUpperCase() === 'ONG')
+            ? @json(route('home.ong'))
+            : @json(route('home.publico'));
+
+          setTimeout(() => { window.location.href = ruta; }, 600);
         } else {
-          let msg = data.error || data.message || 'Credenciales inválidas';
-          if (data.errors) {
-            const k = Object.keys(data.errors)[0];
-            msg = (data.errors[k] && data.errors[k][0]) || msg;
-          }
-          resultDiv.innerHTML = `<i class="fas fa-exclamation-triangle mr-2"></i>${msg}`;
+          resultDiv.innerHTML = `<i class="fas fa-exclamation-triangle mr-2"></i>${data.error || 'Credenciales inválidas'}`;
           resultDiv.className = 'mt-4 text-center text-sm font-medium text-red-500';
         }
       } catch (err) {

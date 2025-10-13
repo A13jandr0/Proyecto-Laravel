@@ -1,10 +1,86 @@
 <?php
+
 namespace App\Models;
+
 use Illuminate\Database\Eloquent\Model;
 
-class MegaEvento extends Model {
-  protected $table='mega_eventos';
-  protected $fillable = [ 'ong_organizadora_principal','titulo','descripcion','fecha_inicio','fecha_fin','fecha_limite_inscripcion','ubicacion','categoria','tags','objetivos','resultados_esperados','capacidad_maxima','requiere_aprobacion','certificacion_disponible','contacto_info','imagenes_promocionales','estado','es_publico','activo','eventos_absorbidos','empresas_patrocinadoras','empresas_auspiciadoras','metricas' ];
-  protected $casts=['fecha_inicio'=>'datetime','fecha_fin'=>'datetime','fecha_limite_inscripcion'=>'datetime','ubicacion'=>'array','tags'=>'array','objetivos'=>'array','resultados_esperados'=>'array','contacto_info'=>'array','imagenes_promocionales'=>'array','es_publico'=>'boolean','activo'=>'boolean','eventos_absorbidos'=>'array','empresas_patrocinadoras'=>'array','empresas_auspiciadoras'=>'array','metricas'=>'array'];
-  public function ong(){ return $this->belongsTo(Usuario::class,'ong_organizadora_principal'); }
+class MegaEvento extends Model
+{
+    protected $table = 'mega_eventos';
+    protected $primaryKey = 'id';
+    public $timestamps = true;
+
+    protected $fillable = [
+        'ong_id', // organizadora principal (opcional)
+        'titulo',
+        'descripcion',
+        'fecha_inicio',
+        'fecha_fin',
+        'fecha_limite_inscripcion',
+        'ubicacion',
+        'categoria',
+        'capacidad_maxima',
+        'estado', // borrador | publicado | cancelado
+        'requiere_aprobacion',
+        'certificacion_disponible',
+        'es_publico',
+        'imagenes', // JSON opcional
+    ];
+
+    protected $casts = [
+        'fecha_inicio'             => 'datetime',
+        'fecha_fin'                => 'datetime',
+        'fecha_limite_inscripcion' => 'datetime',
+        'requiere_aprobacion'      => 'boolean',
+        'certificacion_disponible' => 'boolean',
+        'es_publico'               => 'boolean',
+        'imagenes'                 => 'array',
+    ];
+
+    // Relación con ONGs organizadoras (pivot)
+    public function organizadoras()
+    {
+        return $this->belongsToMany(
+            Usuario::class, // usa tu modelo de usuario/ONG
+            'mega_evento_ongs_organizadoras',
+            'mega_evento_id',
+            'ong_id',
+            'id',
+            'id_usuario'
+        )->withTimestamps();
+    }
+
+    // “Pivots” simples
+    public function objetivos()   { return $this->hasMany(MegaEventoObjetivo::class, 'mega_evento_id'); }
+    public function resultados()  { return $this->hasMany(MegaEventoResultado::class, 'mega_evento_id'); }
+    public function tags()        { return $this->hasMany(MegaEventoTag::class,       'mega_evento_id'); }
+
+    // Helpers
+    public function getImagenPrincipalAttribute()
+    {
+        $imgs = $this->imagenes ?? [];
+        return is_array($imgs) && count($imgs) ? $imgs[0] : null;
+    }
+}
+
+// Modelos “inline” para los pivots simples (si no los tenías):
+class MegaEventoObjetivo extends Model
+{
+    protected $table = 'mega_evento_objetivos';
+    protected $fillable = ['mega_evento_id','texto'];
+    public $timestamps = true;
+}
+
+class MegaEventoResultado extends Model
+{
+    protected $table = 'mega_evento_resultados';
+    protected $fillable = ['mega_evento_id','texto'];
+    public $timestamps = true;
+}
+
+class MegaEventoTag extends Model
+{
+    protected $table = 'mega_evento_tags';
+    protected $fillable = ['mega_evento_id','tag'];
+    public $timestamps = true;
 }

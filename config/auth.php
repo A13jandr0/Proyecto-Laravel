@@ -1,9 +1,8 @@
 <?php
-
+// config/auth.php (solo los fragmentos relevantes)
 return [
-
     'defaults' => [
-        'guard'     => env('AUTH_GUARD', 'web'),
+        'guard' => 'web',
         'passwords' => 'users',
     ],
 
@@ -12,29 +11,18 @@ return [
             'driver'   => 'session',
             'provider' => 'users',
         ],
-        // Guard api clásico (Sanctum usa middleware auth:sanctum)
         'api' => [
-            'driver'   => 'token',
+            'driver'   => 'sanctum', // Laravel Sanctum
             'provider' => 'users',
-            'hash'     => false,
         ],
     ],
 
     'providers' => [
         'users' => [
             'driver' => 'eloquent',
-            'model'  => App\Models\Usuario::class,
+            'model'  => App\Models\Usuario::class, // <- tu modelo
         ],
     ],
 
-    'passwords' => [
-        'users' => [
-            'provider' => 'users',
-            'table'    => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),
-            'expire'   => 60,
-            'throttle' => 60,
-        ],
-    ],
-
-    'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
+    // puedes dejar 'passwords' tal cual
 ];

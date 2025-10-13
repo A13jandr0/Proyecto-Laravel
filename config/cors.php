@@ -4,68 +4,74 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Paths
+    | Paths habilitadas para CORS
     |--------------------------------------------------------------------------
+    |
+    | Aquí defines las rutas en las que se aplicará la política CORS.
+    | Incluimos todas las rutas de la API y la ruta de Sanctum.
+    |
     */
-    'paths' => [
-        'api/*',
-        'sanctum/csrf-cookie',
-    ],
+    'paths' => ['api/*', 'sanctum/csrf-cookie'],
 
     /*
     |--------------------------------------------------------------------------
-    | Allowed Methods
+    | Métodos permitidos
     |--------------------------------------------------------------------------
     */
     'allowed_methods' => ['*'],
 
     /*
     |--------------------------------------------------------------------------
-    | Allowed Origins (Live Server)
+    | Orígenes permitidos
     |--------------------------------------------------------------------------
-    | Agregamos los orígenes de Live Server (HTTP y HTTPS) tanto localhost
-    | como 127.0.0.1 y tu IP LAN. Puedes añadir otras IPs si usas otra máquina.
+    |
+    | Aquí se listan todos los orígenes desde donde tu frontend
+    | puede hacer peticiones (por ejemplo: Vue, React, Vite, etc.).
+    |
     */
     'allowed_origins' => [
-        'http://localhost:5500',
-        'https://localhost:5500',
-        'http://127.0.0.1:5500',
-        'https://127.0.0.1:5500',
-        'http://192.168.0.10:5500',
-        'https://192.168.0.10:5500',
-        'http://192.168.0.11:5500',
-        'https://192.168.0.11:5500',
+        'http://localhost:8000',
+        'http://127.0.0.1:8000',
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Patrones de orígenes permitidos (opcional)
+    |--------------------------------------------------------------------------
+    */
     'allowed_origins_patterns' => [],
 
     /*
     |--------------------------------------------------------------------------
-    | Allowed Headers
+    | Cabeceras permitidas
     |--------------------------------------------------------------------------
     */
     'allowed_headers' => ['*'],
 
     /*
     |--------------------------------------------------------------------------
-    | Exposed Headers
+    | Cabeceras expuestas
     |--------------------------------------------------------------------------
     */
-    'exposed_headers' => [],
+    'exposed_headers' => ['Authorization', 'Content-Type'],
 
     /*
     |--------------------------------------------------------------------------
-    | Max Age
+    | Tiempo máximo de caché (en segundos)
     |--------------------------------------------------------------------------
     */
     'max_age' => 0,
 
     /*
     |--------------------------------------------------------------------------
-    | Supports Credentials
+    | Soporte para credenciales (cookies, tokens, etc.)
     |--------------------------------------------------------------------------
-    | Déjalo en false mientras no uses cookies/sesión entre orígenes.
+    |
+    | Si usas Laravel Sanctum con SPA, debe estar en true.
+    | Si usas tokens Bearer, puede estar en false.
+    |
     */
-    'supports_credentials' => false,
-
+    'supports_credentials' => true,
 ];

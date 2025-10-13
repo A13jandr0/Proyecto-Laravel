@@ -15,11 +15,17 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
-        'tipo_usuario', // <- por si guardas el rol
+        'tipo_usuario',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
     ];
+
+    // Si necesitas acceder a los eventos donde participa este usuario:
+    public function eventosParticipa()
+    {
+        return $this->belongsToMany(Evento::class, 'evento_voluntarios', 'usuario_id', 'evento_id')->withTimestamps();
+    }
 }
