@@ -8,7 +8,7 @@
     return;
   }
 
-  // Mapa
+  // ========== MAPA ==========
   const map = L.map('map').setView([-16.5, -68.15], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© OpenStreetMap contributors'
@@ -40,45 +40,68 @@
     }
   });
 
-  // Preview imágenes
+  // ========== PREVIEW DE IMÁGENES CON BOTÓN ELIMINAR ==========
   const imageInput = document.getElementById('imagenesPromocionales');
   const previewContainer = document.getElementById('previewContainer');
   let selectedFiles = [];
 
   imageInput.addEventListener('change', (e)=>{
     const files = Array.from(e.target.files);
-    selectedFiles = files;
+    
+    // Agregar nuevos archivos a los existentes
+    selectedFiles = [...selectedFiles, ...files];
+    
+    renderPreviews();
+    updateFileInput();
+  });
+
+  function renderPreviews() {
     previewContainer.innerHTML = '';
 
-    files.forEach((file, idx)=>{
+    selectedFiles.forEach((file, idx)=>{
       const reader = new FileReader();
       reader.onload = (ev)=>{
         const div = document.createElement('div');
-        div.className = 'relative group';
+        div.className = 'image-preview-item';
         div.innerHTML = `
-          <img src="${ev.target.result}" class="w-24 h-24 object-cover rounded-lg border-2 border-gray-300" alt="Preview">
-          <button type="button" class="absolute -top-2 -right-2 w-6 h-6 bg-red-500 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity" data-index="${idx}">
-            <i class="fa-solid fa-xmark text-xs"></i>
+          <img src="${ev.target.result}" alt="Preview ${idx + 1}">
+          <button type="button" class="btn-remove" data-index="${idx}" title="Eliminar imagen">
+            <i class="fas fa-times"></i>
           </button>
         `;
-        div.querySelector('button').addEventListener('click', ()=>{
-          selectedFiles.splice(idx,1);
-          div.remove();
-          updateFileInput();
+        
+        // Event listener para eliminar
+        div.querySelector('.btn-remove').addEventListener('click', ()=>{
+          removeImage(idx);
         });
+        
         previewContainer.appendChild(div);
       };
       reader.readAsDataURL(file);
     });
-  });
+  }
+
+  function removeImage(index) {
+    selectedFiles.splice(index, 1);
+    renderPreviews();
+    updateFileInput();
+  }
 
   function updateFileInput(){
     const dt = new DataTransfer();
     selectedFiles.forEach(f => dt.items.add(f));
     imageInput.files = dt.files;
+    
+    // Actualizar label
+    const label = document.querySelector('label[for="imagenesPromocionales"]');
+    if (selectedFiles.length > 0) {
+      label.textContent = `${selectedFiles.length} imagen(es) seleccionada(s)`;
+    } else {
+      label.textContent = 'Selecciona o arrastra imágenes';
+    }
   }
 
-  // Envío
+  // ========== ENVÍO DEL FORMULARIO ==========
   const form = document.getElementById('createEventJsonForm');
   const resultDiv = document.getElementById('result');
 

@@ -22,32 +22,31 @@ const yoBadge = document.getElementById('yoParticipandoBadge');
 const yoText  = document.getElementById('yoParticipandoText');
 
 if (!eventoId) {
-  detalle.innerHTML = '<p class="text-center text-red-500">ID no especificado.</p>';
+  detalle.innerHTML = '<div class="alert alert-danger m-3">ID no especificado.</div>';
   throw new Error('ID no especificado');
 }
 
-volverBtn.onclick = () => history.length > 1 ? history.back() : (location.href = '/home-ong');
+if (volverBtn) {
+  volverBtn.onclick = () => history.length > 1 ? history.back() : (location.href = '/home-ong');
+}
 
-// =======================
-// Utils
-// =======================
+// ---------- Utils ----------
 async function asJson(res) {
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) return res.json();
   const txt = await res.text();
   throw new Error(`Respuesta no JSON (${res.status}): ${txt.slice(0,120)}`);
 }
+function esc(s=''){ return String(s).replace(/[&<>"]/g, m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[m])); }
 
-// =======================
-// API fetchers
-// =======================
+// ---------- API ----------
 async function fetchDetalle() {
   const url = API(`/api/eventos/${eventoId}`);
   const res = await fetch(url, {
     headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' }
   });
   const json = await asJson(res);
-  if (!res.ok || !json.success || !json.evento) throw new Error(json.error || 'Sin datos');
+  if (!res.ok || json.success === false || !json.evento) throw new Error(json.error || 'Sin datos');
   return json.evento;
 }
 
@@ -55,8 +54,7 @@ async function fetchVoluntarios() {
   const url = API(`/api/eventos/${eventoId}/voluntarios`);
   const res = await fetch(url, { headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' } });
   const json = await asJson(res);
-  if (!res.ok || !json.success) throw new Error(json.error || 'No se pudo obtener voluntarios');
-  // json.voluntarios: [{id, nombre}]
+  if (!res.ok || json.success === false) throw new Error(json.error || 'No se pudo obtener voluntarios');
   return {
     titulo: json.evento_titulo,
     total: json.total ?? (json.voluntarios?.length || 0),
@@ -64,9 +62,7 @@ async function fetchVoluntarios() {
   };
 }
 
-// =======================
-// Render detalle
-// =======================
+// ---------- Render detalle ----------
 function render(evt) {
   pageTitle.textContent = evt.titulo || 'Detalle del evento';
 
@@ -78,80 +74,58 @@ function render(evt) {
   const abierto = !!evt.inscripcion_abierta;
 
   detalle.innerHTML = `
-    <div class="space-y-5">
-      <!-- Hero grande -->
-      <div class="hero">
-        ${ cover
-            ? `<img src="${cover}" alt="cover">`
-            : `<div class="w-full h-full grid place-content-center text-gray-400">Sin imagen</div>` }
-        <div class="title-wrap">
-          <div class="tagline">Detalle del evento</div>
-          <h1>${evt.titulo ? evt.titulo : 'Evento'}</h1>
-        </div>
-      </div>
-
-      <!-- Thumbs: 3 pequeñas (si hay) -->
-      <div class="thumbs">
-        ${[0,1,2].map(i => `
-          <div class="thumb">
-            ${ thumbs[i]
-                ? `<img src="${thumbs[i]}" alt="img-${i+1}">`
-                : `<div class="w-full h-full grid place-content-center text-gray-300">—</div>` }
-          </div>
-        `).join('')}
-      </div>
-
-      <!-- Badges -->
-      <div class="flex flex-wrap items-center gap-2 pt-1">
-        <span class="pill pill-blue">
-          <i class="fa-solid fa-shapes"></i> ${evt.tipo_evento || 'Evento'}
-        </span>
-        <span class="pill ${abierto ? 'pill-green' : 'pill-blue'}">
-          <i class="fa-solid ${abierto ? 'fa-unlock' : 'fa-lock'}"></i> ${abierto ? 'Inscripción abierta' : 'Inscripciones cerradas'}
-        </span>
-      </div>
-
-      <!-- Info -->
-      <div class="info-grid">
-        <div class="info-item">
-          <div class="info-ico"><i class="fa-regular fa-calendar"></i></div>
-          <div>
-            <div class="info-lab">Fecha</div>
-            <div class="info-val">${fechaIni}${fechaFin ? ' — ' + fechaFin : ''}</div>
+    <div class="card-body">
+      <div class="row">
+        <div class="col-lg-8 mb-3">
+          ${cover
+            ? `<img src="${esc(cover)}" class="img-fluid rounded w-100" style="max-height:360px;object-fit:cover;" alt="cover">`
+            : `<div class="bg-light border rounded d-flex align-items-center justify-content-center" style="height:360px">Sin imagen</div>`
+          }
+          <div class="mt-2 d-flex flex-wrap">
+            ${[0,1,2].map(i => thumbs[i]
+              ? `<img src="${esc(thumbs[i])}" class="img-thumb" alt="thumb-${i+1}" style="width:160px;height:110px;object-fit:cover;border-radius:.5rem;border:1px solid #dee2e6;margin-right:.5rem;margin-bottom:.5rem;">`
+              : `<div class="bg-light border rounded d-flex align-items-center justify-content-center" style="width:160px;height:110px;margin-right:.5rem;margin-bottom:.5rem;">—</div>`
+            ).join('')}
           </div>
         </div>
 
-        <div class="info-item">
-          <div class="info-ico"><i class="fa-solid fa-users"></i></div>
-          <div>
-            <div class="info-lab">Capacidad</div>
-            <div class="info-val">${evt.capacidad_max ?? '—'}</div>
+        <div class="col-lg-4">
+          <h3 class="mb-2">${esc(evt.titulo || 'Evento')}</h3>
+          <div class="mb-3">
+            <span class="badge badge-info mr-2"><i class="fas fa-shapes mr-1"></i>${esc(evt.tipo_evento || 'Evento')}</span>
+            <span class="badge ${abierto ? 'badge-success' : 'badge-secondary'}">
+              <i class="fas ${abierto ? 'fa-unlock' : 'fa-lock'} mr-1"></i>${abierto ? 'Inscripción abierta' : 'Inscripciones cerradas'}
+            </span>
+          </div>
+
+          <ul class="list-group mb-3">
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+              <span><i class="far fa-calendar mr-2"></i>Fecha</span>
+              <span>${esc(fechaIni)}${fechaFin ? ' — ' + esc(fechaFin) : ''}</span>
+            </li>
+            <li class="list-group-item d-flex justify-content-between align-items-center">
+              <span><i class="fas fa-users mr-2"></i>Capacidad</span>
+              <span>${evt.capacidad_max ?? '—'}</span>
+            </li>
+            <li class="list-group-item">
+              <i class="fas fa-location-dot mr-2"></i><strong>Dirección:</strong>
+              <div class="mt-1">${esc(evt.locacion || '—')}</div>
+              ${ (evt.lat && evt.lng)
+                  ? `<small class="text-muted">(${evt.lat}, ${evt.lng})</small>`
+                  : '' }
+            </li>
+            ${ evt.fecha_limite_inscripcion
+                ? `<li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span><i class="far fa-clock mr-2"></i>Límite inscripción</span>
+                    <span>${esc(new Date(evt.fecha_limite_inscripcion).toLocaleString())}</span>
+                  </li>` : '' }
+          </ul>
+
+          <div class="mb-3">
+            <h6 class="text-muted mb-1">Descripción</h6>
+            <div class="border rounded p-3" style="white-space:pre-line">${esc(evt.descripcion || 'Sin descripción')}</div>
           </div>
         </div>
-
-        <div class="info-item">
-          <div class="info-ico"><i class="fa-solid fa-location-dot"></i></div>
-          <div>
-            <div class="info-lab">Dirección</div>
-            <div class="info-val">${evt.locacion || '—'}</div>
-          </div>
-        </div>
-
-        ${ evt.lat && evt.lng
-            ? `<div class="info-item">
-                 <div class="info-ico"><i class="fa-solid fa-map"></i></div>
-                 <div>
-                   <div class="info-lab">Coordenadas</div>
-                   <div class="info-val">${evt.lat}, ${evt.lng}</div>
-                 </div>
-               </div>`
-            : '' }
-      </div>
-
-      <!-- Descripción -->
-      <div class="rounded-xl border border-gray-200 bg-white p-4">
-        <div class="info-lab mb-1">Descripción</div>
-        <div class="text-gray-700 leading-6 whitespace-pre-line">${evt.descripcion || 'Sin descripción'}</div>
       </div>
     </div>
   `;
@@ -160,12 +134,12 @@ function render(evt) {
   headerActions.innerHTML = '';
   if (tipoUsuario === 'ONG') {
     const btnEditar = document.createElement('a');
-    btnEditar.className = 'px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white';
+    btnEditar.className = 'btn btn-outline-primary btn-sm mr-2';
     btnEditar.textContent = 'Editar';
     btnEditar.href = `/eventos/editar?id=${evt.id}`;
 
     const btnEliminar = document.createElement('button');
-    btnEliminar.className = 'px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white';
+    btnEliminar.className = 'btn btn-danger btn-sm';
     btnEliminar.textContent = 'Eliminar';
     btnEliminar.onclick = eliminarEvento;
 
@@ -173,44 +147,36 @@ function render(evt) {
   }
 }
 
-// =======================
-// Render participantes
-// =======================
+// ---------- Render participantes ----------
 function renderParticipantes(data) {
-  // Mostrar sección
-  partSection.classList.remove('hidden');
+  partSection.classList.remove('d-none'); // Bootstrap
 
-  // Total
   totalPartEl.textContent = data.total || data.lista.length || 0;
 
-  // ¿Yo participo?
   const yo = currentUserId && data.lista.some(v => String(v.id) === String(currentUserId));
   if (yo) {
     const nombre = (localStorage.getItem('nombre_usuario') || 'Tú');
     yoText.textContent = `${nombre} está participando en este evento`;
-    yoBadge.classList.remove('hidden');
+    yoBadge.classList.remove('d-none');
   } else {
-    yoBadge.classList.add('hidden');
+    yoBadge.classList.add('d-none');
   }
 
-  // Tabla
   if (!data.lista.length) {
-    partBody.innerHTML = `<tr><td colspan="3" class="px-4 py-4 text-center text-gray-500">Sin participantes registrados.</td></tr>`;
+    partBody.innerHTML = `<tr><td colspan="3" class="text-center text-muted py-3">Sin participantes registrados.</td></tr>`;
     return;
   }
 
   partBody.innerHTML = data.lista.map((p, i) => `
     <tr>
-      <td class="py-2 px-4">${i + 1}</td>
-      <td class="py-2 px-4">${p.id}</td>
-      <td class="py-2 px-4">${p.nombre || '—'}</td>
+      <td>${i + 1}</td>
+      <td>${esc(p.id)}</td>
+      <td>${esc(p.nombre || '—')}</td>
     </tr>
   `).join('');
 }
 
-// =======================
-// eliminar
-// =======================
+// ---------- eliminar ----------
 async function eliminarEvento() {
   const ok = confirm('¿Seguro que deseas eliminar este evento? Esta acción no se puede deshacer.');
   if (!ok) return;
@@ -227,21 +193,16 @@ async function eliminarEvento() {
   location.href = '/home-ong';
 }
 
-// =======================
-// init
-// =======================
+// ---------- init ----------
 (async () => {
   try {
-    const [evt, participantes] = await Promise.all([
-      fetchDetalle(),
-      fetchVoluntarios()
-    ]);
+    const [evt, participantes] = await Promise.all([ fetchDetalle(), fetchVoluntarios() ]);
     render(evt);
     renderParticipantes(participantes);
   } catch (e) {
     console.error(e);
-    detalle.innerHTML = `<p class="text-center text-red-500">${e.message}</p>`;
-    // Si falla voluntarios (403 porque no es ONG dueña), al menos renderiza detalle
+    detalle.innerHTML = `<div class="alert alert-danger m-3">${e.message}</div>`;
+    // Intentar al menos el detalle si falló voluntarios (permisos)
     try {
       const evt = await fetchDetalle();
       render(evt);

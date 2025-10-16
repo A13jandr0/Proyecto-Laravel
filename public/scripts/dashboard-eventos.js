@@ -2,9 +2,15 @@
 (function () {
   'use strict';
 
+  // ====== Config/API ======
   const BASE  = (window.API_BASE_URL || window.location.origin).replace(/\/+$/, '');
   const token = localStorage.getItem('token') || '';
   if (!token) { alert('Debes iniciar sesión.'); location.href = '/'; return; }
+
+  if (typeof Chart === 'undefined') {
+    console.error('Chart.js no está cargado. Asegúrate de incluirlo en el Blade.');
+    return;
+  }
 
   const $  = (sel) => document.querySelector(sel);
 
@@ -13,13 +19,11 @@
     total: $('#kpiTotal'), pub: $('#kpiPub'), bor: $('#kpiBor'), can: $('#kpiCan'),
     dTotal: $('#kpiTotalDelta'), dPub: $('#kpiPubDelta'), dBor: $('#kpiBorDelta'), dCan: $('#kpiCanDelta')
   };
-  const spark = {
-    total: $('#sparkTotal'), pub: $('#sparkPub'), bor: $('#sparkBor'), can: $('#sparkCan')
-  };
+  const spark = { total: $('#sparkTotal'), pub: $('#sparkPub'), bor: $('#sparkBor'), can: $('#sparkCan') };
 
   // Filtros
-  const filtroEstado    = $('#filtroEstado');
-  const filtroTexto     = $('#filtroTexto');
+  const filtroEstado = $('#filtroEstado');
+  const filtroTexto  = $('#filtroTexto');
 
   // Tarjetas
   const cardsContainer  = $('#cardsContainer');
@@ -36,7 +40,7 @@
   let ALL = [];
   let VIEW = [];
 
-  // ===== Chart.js plugins (sombra y barras redondeadas) =====
+  // ===== Chart.js plugin sombra =====
   const shadowPlugin = {
     id: 'shadow',
     beforeDraw: (c, _args, opts) => {
@@ -49,9 +53,9 @@
 
   // ===== Helpers =====
   const fmtDate = (d) => { try { return d ? new Date(d).toLocaleString() : '—'; } catch { return d || '—'; } };
-  const monthKey = (iso) => { if(!iso) return ''; const d=new Date(iso); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; };
+  const monthKey = (iso) => { if(!iso) return ''; const d=new Date(iso); if(isNaN(d)) return ''; return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`; };
   const last12Months = () => { const a=[]; const d=new Date(); d.setDate(1); for(let i=11;i>=0;i--){const dd=new Date(d.getFullYear(),d.getMonth()-i,1); a.push(`${dd.getFullYear()}-${String(dd.getMonth()+1).padStart(2,'0')}`);} return a; };
-  const pctDelta = (a,b) => (b>0 ? ((a-b)/b)*100 : 0);
+  const pctDelta = (cur, prev) => (prev>0 ? ((cur-prev)/prev)*100 : (cur>0 ? 100 : 0));
 
   const estadoBadge = (estado) => {
     const e = (estado || '').toLowerCase();
@@ -61,26 +65,29 @@
   };
   const tipoChip = (t) => `<span class="badge" style="background:#eef2ff;color:#3730a3"><i class="fa-solid fa-shapes"></i> ${t || 'Evento'}</span>`;
 
+  // Tarjeta (envolvemos con col-* para Bootstrap)
   const card = (e) => {
     const imgs  = Array.isArray(e.imagenes) ? e.imagenes : [];
     const cover = (e.imagenPrincipal && e.imagenPrincipal.url) || imgs[0] || null;
     return `
-      <article class="event-card">
-        ${cover ? `<img class="event-cover" src="${cover}" alt="cover">`
-                : `<div class="event-cover grid place-content-center text-gray-400">Sin imagen</div>`}
-        <div class="event-body">
-          <h3 class="event-title">${e.titulo || '(Sin título)'}</h3>
-          <div class="mt-2 flex flex-wrap items-center gap-2">
-            ${tipoChip(e.tipo_evento)} ${estadoBadge(e.estado)}
+      <div class="col-sm-6 col-lg-4 col-xl-3 d-flex mb-3">
+        <article class="event-card">
+          ${cover ? `<img class="event-cover" src="${cover}" alt="cover" onerror="this.style.display='none'">`
+                  : `<div class="event-cover d-grid text-muted" style="place-content:center">Sin imagen</div>`}
+          <div class="event-body">
+            <h3 class="event-title">${e.titulo || '(Sin título)'}</h3>
+            <div class="mt-2 d-flex flex-wrap align-items-center" style="gap:.35rem">
+              ${tipoChip(e.tipo_evento)} ${estadoBadge(e.estado)}
+            </div>
+            <p class="event-meta mt-2"><i class="far fa-calendar-alt mr-1"></i> ${fmtDate(e.fecha_inicio)}</p>
+            <p class="event-meta"><i class="fas fa-location-dot mr-1"></i> ${e.locacion || '—'}</p>
+            <div class="event-actions d-flex justify-content-between mt-2">
+              <a class="btn btn-ghost" href="/eventos/detalle?id=${e.id}"><i class="far fa-eye"></i> Ver</a>
+              <a class="btn btn-primary" href="/eventos/editar?id=${e.id}"><i class="far fa-edit"></i> Editar</a>
+            </div>
           </div>
-          <p class="event-meta mt-2"><i class="fa-regular fa-calendar"></i> ${fmtDate(e.fecha_inicio)}</p>
-          <p class="event-meta"><i class="fa-solid fa-location-dot"></i> ${e.locacion || '—'}</p>
-          <div class="event-actions">
-            <a class="btn btn-primary" href="/eventos/detalle?id=${e.id}"><i class="fa-solid fa-eye"></i> Ver detalle</a>
-            <a class="btn btn-ghost" href="/eventos/editar?id=${e.id}"><i class="fa-solid fa-pen"></i> Editar</a>
-          </div>
-        </div>
-      </article>`;
+        </article>
+      </div>`;
   };
 
   // ====== Gráficas ======
@@ -175,14 +182,14 @@
     const conCap = list
       .map(e => {
         const cap = Number(e.capacidad_max || 0);
-        const ins = Number(e.voluntarios_count || 0);
+        const ins = Number(e.voluntarios_count || e.participantes || e.inscritos || 0);
         const pct = cap>0 ? Math.round((ins/cap)*100) : 0;
         return { titulo: e.titulo || 'Evento', pct };
       })
       .filter(x => x.pct>0)
       .sort((a,b)=>b.pct-a.pct)
       .slice(0,10);
-    C.occ?.destroy(); C.occ = bar(cvOcupacion, conCap.map(x=>x.titulo.slice(0,16)+'…'), conCap.map(x=>x.pct), false, '#f59e0b');
+    C.occ?.destroy(); C.occ = bar(cvOcupacion, conCap.map(x=>x.titulo.slice(0,18)+(x.titulo.length>18?'…':'')), conCap.map(x=>x.pct), false, '#f59e0b');
   };
 
   // ===== KPIs & Sparklines =====
@@ -191,9 +198,8 @@
     const months = last12Months();
     const series = months.map(m => list.filter(e => monthKey(e.fecha_inicio)===m));
 
-    const cur = series.at(-1).length;
-    const prev = series.at(-2).length;
-    const d = pctDelta(cur, prev);
+    const cur = series.at(-1).length, prev = series.at(-2).length;
+    const d    = pctDelta(cur, prev);
 
     const curPub = series.at(-1).filter(e=> (e.estado||'').toLowerCase()==='publicado').length;
     const prevPub= series.at(-2).filter(e=> (e.estado||'').toLowerCase()==='publicado').length;
@@ -213,7 +219,7 @@
     kpi.bor.textContent   = String(list.filter(e=> (e.estado||'').toLowerCase()==='borrador').length);
     kpi.can.textContent   = String(list.filter(e=> (e.estado||'').toLowerCase()==='cancelado').length);
 
-    // deltas
+    // deltas (usar d-none en AdminLTE/Bootstrap)
     const setDelta = (el, val, invert=false) => {
       if (!el) return;
       const span = el.querySelector('span:last-child');
@@ -221,12 +227,12 @@
       el.classList.toggle('up', up);
       el.classList.toggle('down', !up);
       span.textContent = `${up?'+':''}${val.toFixed(1)}%`;
-      el.classList.remove('hidden');
+      el.classList.remove('d-none');
     };
     setDelta(kpi.dTotal, d);
-    setDelta(kpi.dPub, dPub);
-    setDelta(kpi.dBor, -dBor, true); // borradores: menor suele ser positivo
-    setDelta(kpi.dCan, -dCan, true); // cancelados: menor suele ser positivo
+    setDelta(kpi.dPub,   dPub);
+    setDelta(kpi.dBor,   dBor, true); // borradores: bajar es positivo
+    setDelta(kpi.dCan,   dCan, true); // cancelados: bajar es positivo
 
     // sparklines (totales por mes)
     const sparkTotalData = series.map(s => s.length);
@@ -246,7 +252,7 @@
     const text   = (filtroTexto?.value || '').trim().toLowerCase();
 
     VIEW = ALL.filter(e => {
-      const okE = estado === 'todos' ? true : (String(e.estado || '').toLowerCase() === estado);
+      const okE = (estado === 'todos') ? true : (String(e.estado || '').toLowerCase() === estado);
       const okT = !text ? true : [e.titulo, e.tipo_evento, e.locacion]
         .map(v => (v || '').toLowerCase()).some(v => v.includes(text));
       return okE && okT;
@@ -257,7 +263,7 @@
 
     cardsContainer.innerHTML = VIEW.length
       ? VIEW.map(card).join('')
-      : `<div class="col-span-full text-center text-gray-500 py-10">Sin resultados</div>`;
+      : `<div class="col-12 text-center text-muted py-4">Sin resultados</div>`;
   };
 
   // ===== Data load =====
@@ -268,16 +274,16 @@
       });
       if (!res.ok) throw new Error(`Error ${res.status}`);
       const json = await res.json();
-      ALL = Array.isArray(json.eventos) ? json.eventos : [];
+      ALL = Array.isArray(json.eventos) ? json.eventos : (Array.isArray(json.data) ? json.data : []);
       loader?.remove();
       applyFilters();
     } catch (err) {
       console.error(err);
-      cardsContainer.innerHTML = `<div class="col-span-full text-center text-red-500 py-10">No se pudieron cargar los eventos.</div>`;
+      cardsContainer.innerHTML = `<div class="col-12 text-center text-danger py-4">No se pudieron cargar los eventos.</div>`;
     }
   }
 
-  // Eventos UI
+  // Eventos UI (debounce búsqueda)
   document.addEventListener('input', (e) => {
     if (e.target === filtroTexto) { clearTimeout(window.__deb__); window.__deb__ = setTimeout(applyFilters, 200); }
   });
